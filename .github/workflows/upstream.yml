@@ -3,37 +3,133 @@ on:
   schedule:
     - cron: '47 2 * * *'
   workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        description: Check, send a test summary, approve, dismiss or restore previous version
+        required: true
+        default: check
+        options: [check, preview, approve, dismiss, rollback]
+      sha:
+        description: Full 40-character SHA required for approve, dismiss or rollback
+        type: string
 permissions:
   contents: read
+concurrency:
+  group: upstream-review
+  cancel-in-progress: false
+env:
+  MODE: ${{ inputs.mode || 'check' }}
+  REQUESTED: ${{ inputs.sha }}
 jobs:
-  check:
+  inspect:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.actor_id == '22415095' && github.triggering_actor == 'rxm-io'))
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      current: ${{ steps.pin.outputs.current }}
+      target: ${{ steps.plan.outputs.target }}
+      changed: ${{ steps.plan.outputs.changed }}
+      summary: ${{ steps.plan.outputs.summary }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - id: check
+      - uses: actions/checkout@v4
+        with:
+          repository: jairaj26/amazon-now-deals
+          ref: main
+          fetch-depth: 0
+          path: source
+          persist-credentials: false
+      - id: pin
+        run: node upstream.cjs pin
+      - id: plan
+        run: node upstream.cjs plan
+  compatibility:
+    needs: inspect
+    if: needs.inspect.outputs.changed == 'true' || inputs.mode == 'preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: jairaj26/amazon-now-deals
+          ref: ${{ needs.inspect.outputs.target }}
+          path: source
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Test candidate against local changes without production secrets
         env:
-          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ needs.inspect.outputs.target }}
+          EXPECTED: ${{ needs.inspect.outputs.current }}
         run: |
-          latest=$(gh api repos/jairaj26/amazon-now-deals/commits/main --jq .sha)
-          [[ "$latest" =~ ^[0-9a-f]{40}$ ]]
-          if [[ "$latest" != "$(cat upstream.sha)" ]]; then
-            echo "latest=$latest" >> "$GITHUB_OUTPUT"
-          fi
-      - if: steps.check.outputs.latest
+          pip install requests beautifulsoup4
+          node upstream.cjs merge
+          python -m compileall -q bot tests
+          python -m unittest discover -s tests
+  notify:
+    needs: [inspect, compatibility]
+    if: always() && !cancelled() && needs.inspect.result == 'success' && (inputs.mode == 'preview' || (needs.inspect.outputs.changed == 'true' && (github.event_name == 'schedule' || inputs.mode == 'check')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: seen
+        if: inputs.mode != 'preview'
+        uses: actions/cache/restore@v4
+        with:
+          key: notice-${{ needs.inspect.outputs.current }}-${{ needs.inspect.outputs.target }}-${{ needs.compatibility.result }}
+          path: .notice
+      - if: steps.seen.outputs.cache-hit != 'true'
         env:
-          SHA: ${{ steps.check.outputs.latest }}
-          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TARGET: ${{ needs.inspect.outputs.target }}
+          SUMMARY: ${{ needs.inspect.outputs.summary }}
+          RESULT: ${{ needs.compatibility.result }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          python - <<'PY'
-          import os,json,urllib.request,urllib.parse
-          e=os.environ
-          body=urllib.parse.urlencode(dict(chat_id=e['CHAT'],text='Amazon Now update available for review https://github.com/jairaj26/amazon-now-deals/commit/'+e['SHA'])).encode()
-          try:
-              with urllib.request.urlopen('https://api.telegram.org/bot'+e['TOKEN']+'/sendMessage',body,timeout=15) as r:
-                  assert json.load(r)['ok']
-          except Exception:
-              raise SystemExit('Update notification failed')
-          PY
+          node upstream.cjs notify
+          touch .notice
+      - if: inputs.mode != 'preview' && steps.seen.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: notice-${{ needs.inspect.outputs.current }}-${{ needs.inspect.outputs.target }}-${{ needs.compatibility.result }}
+          path: .notice
+  activate:
+    needs: [inspect, compatibility]
+    if: >-
+      always() && !cancelled() && needs.inspect.result == 'success' &&
+      github.event_name == 'workflow_dispatch' && github.actor_id == '22415095' && github.triggering_actor == 'rxm-io' && github.run_attempt == 1 &&
+      (inputs.mode == 'dismiss' || ((inputs.mode == 'approve' || inputs.mode == 'rollback') && needs.compatibility.result == 'success'))
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: inputs.mode != 'dismiss'
+        with:
+          repository: jairaj26/amazon-now-deals
+          ref: ${{ needs.inspect.outputs.target }}
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record owner decision for this exact version
+        env:
+          EXPECTED: ${{ needs.inspect.outputs.current }}
+          TARGET: ${{ needs.inspect.outputs.target }}
+        run: |
+          if [ "$MODE" != dismiss ]; then node upstream.cjs merge; fi
+          node upstream.cjs apply
+          git config user.name github-actions
+          git config user.email github-actions[bot]@users.noreply.github.com
+          git add -- upstream.json bot
+          git commit -m "Owner decision $MODE to $TARGET"
+          git push origin HEAD:main
