@@ -23,16 +23,32 @@ folder=Path('ledger')
 history, receipts=alerts.load(folder)
 now=time.time()
 with contextlib.redirect_stdout(io.StringIO()) as log:
-    items=scraper.fetch_global_deals(min_discount=config.MIN_DISCOUNT)
+    cursor=folder/'cycle.txt'
+    cycle=int(cursor.read_text()) if cursor.exists() else 0
+    items=scraper.fetch_tracked_prices(cycle)
     if not items:
         raise SystemExit('No products available')
     items.sort(key=lambda x:x['discount'],reverse=True)
     candidates,_=main.evaluate_deals(items,{},now,config.INFLATED_BRAND_MIN_DISCOUNT)
     rows=alerts.report([x for x,_ in candidates],history,receipts,now)
-    with (folder/'prices.jsonl').open('a') as out:
+    low_file=folder/'lows.json'
+    lows=json.loads(low_file.read_text()) if low_file.exists() else {}
+    with (folder/f'samples-{alerts.day(now)}.jsonl').open('a') as out:
         for x in items:
-            record={k:x.get(k) for k in ('asin','title','fsp','mrp','discount')}
-            print(json.dumps(dict(record,timestamp=now)),file=out)
+            a,p=x['asin'],x['fsp']
+            if a not in lows or lows[a][1]>p:
+                lows[a]=[now,p]
+            print(json.dumps([now,a,p]),file=out)
+    low_file.write_text(json.dumps(lows))
+    if not scraper.captcha_blocked:
+        cursor.write_text(str(cycle+1))
+    stats=dict(total=len(items),above100=sum(x['fsp']>100 for x in items),
+               below70=sum(x['discount']<70 for x in items),
+               new=sum(x['asin'] not in history for x in items),
+               blocked=scraper.captcha_blocked,cycle=cycle,
+               eligible=sum(x['reason']=='send' for x in rows))
+    (folder/'coverage.json').write_text(json.dumps(stats))
+    rows=[x for x in rows if x['reason']!='threshold']
     (folder/'report.json').write_text(json.dumps(rows,ensure_ascii=False,indent=2))
     if os.getenv('SEND')=='true':
         bot=TelegramNotifier()

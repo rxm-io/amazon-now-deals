@@ -10,6 +10,11 @@ with open('data/ledger/prices.jsonl') as f:
         x=json.loads(line)
         if datetime.fromtimestamp(x['timestamp'],ist).date()==day:
             samples[x['asin']].append(x['fsp'])
+path=Path('data/ledger')/f'samples-{(day-datetime(1970,1,1).date()).days}.jsonl'
+if path.exists():
+    for line in path.read_text().splitlines():
+        _,asin,price=json.loads(line)
+        samples[asin].append(price)
 if samples:
     p=Path('daily-prices.csv')
     header='date_ist,unique_variants,observations,lower,higher,unchanged,single_sample'

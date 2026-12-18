@@ -363,7 +363,11 @@ class AmazonNowScraper:
         return isinstance(total_cards, int) and total_cards >= 12
 
     def build_global_search_url(self, disc_node, page, price_facet=None, sort_mode="pct-off-with-tax"):
-        rh = f"n%3A{config.TEZ_SRS_NODE}%2Cp_n_pct-off-with-tax%3A{disc_node}"
+        rh = f"n%3A{config.TEZ_SRS_NODE}"
+        if not disc_node:
+            sort_mode = "relevanceblender"
+        else:
+            rh += f"%2Cp_n_pct-off-with-tax%3A{disc_node}"
         if price_facet:
             rh += f"%2Cp_36%3A{price_facet}"
         brand_param = f"&almBrandId={self.brand_id}" if self.brand_id else ""
@@ -415,6 +419,8 @@ class AmazonNowScraper:
         if bp is None:
             return None
 
+        if bp <= 0:
+            return None
         if lp is None or lp < bp:
             lp = bp
 
@@ -459,14 +465,14 @@ class AmazonNowScraper:
             "matched_inflated_brand": matched_inflated
         }
 
-    def _scrape_search_pages(self, disc_node, min_disc, max_pages, price_facet=None, label="Global", empty_streak_limit=3, items=None, seen_asins=None):
+    def _scrape_search_pages(self, disc_node, min_disc, max_pages, price_facet=None, label="Global", empty_streak_limit=3, items=None, seen_asins=None, start_page=1):
         """Scans paginated /s search results with duplicate-page detection and early-exit streak control."""
         if items is None:
             items = []
         if seen_asins is None:
             seen_asins = set()
 
-        page = 1
+        page = start_page
         empty_streak = 0
 
         while page <= max_pages:
@@ -536,6 +542,24 @@ class AmazonNowScraper:
             self._sleep_with_jitter()
 
         return items
+
+    def fetch_tracked_prices(self, cycle):
+        deals = self.fetch_global_deals(min_discount=config.MIN_DISCOUNT)
+        by_asin = {x["asin"]: x for x in deals}
+        conflicts = set()
+        first = 1 + (cycle % 5) * 3
+        for facet in ("0-5000", "5001-10000", "10001-20000", "20001-50000",
+                      "50001-100000", "100001-"):
+            if self.captcha_blocked:
+                break
+            self._sleep_with_jitter()
+            batch = self._scrape_search_pages(None, 0, first+2, price_facet=facet,
+                                              label="History", start_page=first)
+            for x in batch:
+                old = by_asin.setdefault(x["asin"], x)
+                if old["fsp"] != x["fsp"]:
+                    conflicts.add(x["asin"])
+        return [x for a,x in by_asin.items() if a not in conflicts]
 
     def fetch_global_deals(self, min_discount=None):
         """

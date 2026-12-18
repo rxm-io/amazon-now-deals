@@ -1,4 +1,4 @@
-import gzip, html, json, re, unicodedata
+import time, gzip, html, json, re, unicodedata
 from statistics import median
 
 DAY = 86400
@@ -10,6 +10,19 @@ def load(folder):
     for line in (folder/'prices.jsonl').read_text().splitlines():
         x = json.loads(line)
         history.setdefault(x['asin'], []).append([x['timestamp'], x['fsp']])
+    cutoff=day(time.time())-8
+    lows=folder/'lows.json'
+    if lows.exists():
+        for a,pair in json.loads(lows.read_text()).items():
+            if day(pair[0])<cutoff:
+                history.setdefault(a, []).append(pair)
+    for path in folder.glob('samples-*.jsonl'):
+        if int(path.stem.split('-')[1])<cutoff:
+            continue
+        with path.open() as stream:
+            for line in stream:
+                t,a,p=json.loads(line)
+                history.setdefault(a, []).append([t,p])
     return history, json.loads((folder/'receipts.json').read_text())
 
 def money(n):
