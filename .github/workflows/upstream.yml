@@ -1,0 +1,39 @@
+name: Amazon upstream updates
+on:
+  schedule:
+    - cron: '47 2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api repos/jairaj26/amazon-now-deals/commits/main --jq .sha)
+          [[ "$latest" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$latest" != "$(cat upstream.sha)" ]]; then
+            echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.latest
+        env:
+          SHA: ${{ steps.check.outputs.latest }}
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python - <<'PY'
+          import os,json,urllib.request,urllib.parse
+          e=os.environ
+          body=urllib.parse.urlencode(dict(chat_id=e['CHAT'],text='Amazon Now update available for review https://github.com/jairaj26/amazon-now-deals/commit/'+e['SHA'])).encode()
+          try:
+              with urllib.request.urlopen('https://api.telegram.org/bot'+e['TOKEN']+'/sendMessage',body,timeout=15) as r:
+                  assert json.load(r)['ok']
+          except Exception:
+              raise SystemExit('Update notification failed')
+          PY

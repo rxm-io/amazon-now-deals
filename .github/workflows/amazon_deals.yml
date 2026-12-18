@@ -1,5 +1,8 @@
-name: Amazon Now manual test
+name: Amazon Now Deals
 on:
+  schedule:
+    - cron: '31 3-19 * * *'
+    - cron: '1 4-19 * * *'
   workflow_dispatch:
     inputs:
       send:
@@ -8,9 +11,28 @@ on:
         description: Send eligible deals to the test bot
 permissions:
   contents: write
-concurrency: amazon-test
+concurrency: amazon-scan
 jobs:
-  test:
+  slot:
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: last-run.txt
+          sparse-checkout-cone-mode: false
+      - id: check
+        if: github.event_name == 'schedule' || inputs.send
+        run: |
+          last=$(date -d "$(cat last-run.txt)" +%s)
+          if (( $(date +%s) - last < 1200 )); then
+            echo 'skip=true' >> "$GITHUB_OUTPUT"
+          fi
+  scan:
+    needs: slot
+    if: needs.slot.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -28,11 +50,11 @@ jobs:
           repository: rxm-io/amazon-now-history
           ssh-key: ${{ secrets.LEDGER_WRITE }}
           path: ledger
-      - name: Verify location and preview
+      - name: Verify location and compare prices
         env:
           AMAZON_COOKIE: ${{ secrets.AMAZON_COOKIE }}
           DELIVERY_PIN: ${{ secrets.DELIVERY_PIN }}
-          SEND: ${{ inputs.send }}
+          SEND: ${{ github.event_name == 'schedule' || inputs.send }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           CACHE_FILE: ledger/posted_deals.json
@@ -44,12 +66,12 @@ jobs:
           git config user.name github-actions
           git config user.email github-actions[bot]@users.noreply.github.com
           git add -A
-          if ! git diff --cached --quiet; then git commit -m "Test $GITHUB_RUN_ID" && git push; fi
-      - name: Record manual test
+          if ! git diff --cached --quiet; then git commit -m "Scan $GITHUB_RUN_ID" && git push; fi
+      - name: Record successful scan
         run: |
           git config user.name github-actions
           git config user.email github-actions[bot]@users.noreply.github.com
           date -u > last-run.txt
           git add last-run.txt
-          git commit -m "Record manual test" && git push
+          git commit -m "Record successful scan" && git pull --rebase origin main && git push
 
