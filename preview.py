@@ -6,6 +6,9 @@ from bot import main, config
 scraper = main.AmazonNowScraper()
 response = scraper.session.get("https://www.amazon.in/tez/browse/home", timeout=25)
 print("Amazon HTTP", response.status_code)
+if "/ap/signin" in response.url or any("/ap/signin" in r.url for r in response.history):
+    print("Amazon sign-in required. No scan.")
+    raise SystemExit(0)
 soup = BeautifulSoup(response.content, "html.parser")
 pin = os.environ.get("DELIVERY_PIN")
 location = soup.select("#glow-ingress-line2, #nav-global-location-data-modal-action, #nav-global-location-slot")
@@ -36,3 +39,4 @@ with contextlib.redirect_stdout(io.StringIO()) as log:
     main.main()
 Path("ledger/preview.txt").write_text(log.getvalue())
 print("Verified location. Preview saved privately.")
+
