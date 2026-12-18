@@ -17,7 +17,7 @@ def load(folder):
             if day(pair[0])<cutoff:
                 history.setdefault(a, []).append(pair)
     for path in folder.glob('samples-*.jsonl'):
-        if int(path.stem.split('-')[1])<cutoff:
+        if float(path.stem.split('-')[1])<cutoff:
             continue
         with path.open() as stream:
             for line in stream:
@@ -79,4 +79,5 @@ def report(items,history,receipts,now):
             groups.setdefault(x['asin'],{})[x['fsp']]=x
     return [evaluate(next(iter(group.values())),history.get(a,[]),receipts.get(a),now)
             for a,group in groups.items() if len(group)==1]
+
 

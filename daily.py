@@ -10,7 +10,7 @@ with open('data/ledger/prices.jsonl') as f:
         x=json.loads(line)
         if datetime.fromtimestamp(x['timestamp'],ist).date()==day:
             samples[x['asin']].append(x['fsp'])
-path=Path('data/ledger')/f'samples-{(day-datetime(1970,1,1).date()).days}.jsonl'
+path=Path('data/ledger')/f'samples-{(day-datetime(1970,1,1).date()).days}.0.jsonl'
 if path.exists():
     for line in path.read_text().splitlines():
         _,asin,price=json.loads(line)
@@ -26,3 +26,4 @@ if samples:
     row=[day,len(values),sum(map(len,values)),down,up,len(values)-down-up-single,single]
     lines=[l for l in lines if not l.startswith(str(day)+',')]
     p.write_text('\n'.join(lines+[','.join(map(str,row))])+'\n')
+
