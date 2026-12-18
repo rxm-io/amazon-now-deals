@@ -1,0 +1,45 @@
+name: Amazon Now manual test
+on: workflow_dispatch
+permissions:
+  contents: write
+concurrency: amazon-test
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install -q -r bot/requirements.txt
+          python -m unittest discover -s tests
+      - uses: actions/checkout@v4
+        with:
+          repository: rxm-io/amazon-now-history
+          ssh-key: ${{ secrets.LEDGER_WRITE }}
+          path: ledger
+      - name: Verify location and preview
+        env:
+          AMAZON_COOKIE: ${{ secrets.AMAZON_COOKIE }}
+          DELIVERY_PIN: ${{ secrets.DELIVERY_PIN }}
+          DRY_RUN: 'true'
+          CACHE_FILE: ledger/posted_deals.json
+        run: python preview.py
+      - name: Save private history
+        working-directory: ledger
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions[bot]@users.noreply.github.com
+          git add -A
+          if ! git diff --cached --quiet; then git commit -m "Test $GITHUB_RUN_ID" && git push; fi
+      - name: Record manual test
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions[bot]@users.noreply.github.com
+          date -u > last-run.txt
+          git add last-run.txt
+          git commit -m "Record manual test" && git push
