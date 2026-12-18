@@ -1,5 +1,11 @@
 name: Amazon Now manual test
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      send:
+        type: boolean
+        default: false
+        description: Send eligible deals to the test bot
 permissions:
   contents: write
 concurrency: amazon-test
@@ -26,10 +32,13 @@ jobs:
         env:
           AMAZON_COOKIE: ${{ secrets.AMAZON_COOKIE }}
           DELIVERY_PIN: ${{ secrets.DELIVERY_PIN }}
-          DRY_RUN: 'true'
+          SEND: ${{ inputs.send }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           CACHE_FILE: ledger/posted_deals.json
         run: python preview.py
       - name: Save private history
+        if: always() && hashFiles('ledger/receipts.json') != ''
         working-directory: ledger
         run: |
           git config user.name github-actions
@@ -43,3 +52,4 @@ jobs:
           date -u > last-run.txt
           git add last-run.txt
           git commit -m "Record manual test" && git push
+

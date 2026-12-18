@@ -17,27 +17,35 @@ if not config.AMAZON_COOKIE or not confirmed or not response.ok:
     print("Location unverified. No product scan or alerts.")
     raise SystemExit(0)
 
-original = main.AmazonNowScraper.fetch_global_deals
-def observe(self, *args, **kwargs):
-    items = original(self, *args, **kwargs)
-    path = Path("ledger/prices.jsonl")
-    previous = {}
-    if path.exists():
-        for line in path.read_text().splitlines():
-            row = json.loads(line)
-            previous[row["asin"]] = row["fsp"]
-    with path.open("a") as out:
-        for item in items:
-            row = {key:item.get(key) for key in ("asin","title","fsp","mrp","discount")}
-            row.update(timestamp=time.time(), previous=previous.get(row["asin"]))
-            print(json.dumps(row), file=out)
-    print("Products", len(items))
-    return items
-
-main.AmazonNowScraper.fetch_global_deals = observe
+import alerts
+from bot.telegram import TelegramNotifier
+folder=Path('ledger')
+history, receipts=alerts.load(folder)
+now=time.time()
 with contextlib.redirect_stdout(io.StringIO()) as log:
-    main.main()
-Path("ledger/preview.txt").write_text(log.getvalue())
-print("Verified location. Preview saved privately.")
-
-
+    items=scraper.fetch_global_deals(min_discount=config.MIN_DISCOUNT)
+    if not items:
+        raise SystemExit('No products available')
+    items.sort(key=lambda x:x['discount'],reverse=True)
+    candidates,_=main.evaluate_deals(items,{},now,config.INFLATED_BRAND_MIN_DISCOUNT)
+    rows=alerts.report([x for x,_ in candidates],history,receipts,now)
+    with (folder/'prices.jsonl').open('a') as out:
+        for x in items:
+            record={k:x.get(k) for k in ('asin','title','fsp','mrp','discount')}
+            print(json.dumps(dict(record,timestamp=now)),file=out)
+    (folder/'report.json').write_text(json.dumps(rows,ensure_ascii=False,indent=2))
+    if os.getenv('SEND')=='true':
+        bot=TelegramNotifier()
+        if not bot.is_configured:
+            raise SystemExit('Missing test destination')
+        for row in rows:
+            if row['reason']!='send':
+                continue
+            ok=bot._send_text(row['message'])
+            row['delivery']='confirmed' if ok else 'failed'
+            if ok:
+                receipts[row['asin']]=[time.time(),row['price']]
+                (folder/'receipts.json').write_text(json.dumps(receipts))
+            (folder/'report.json').write_text(json.dumps(rows,ensure_ascii=False,indent=2))
+            time.sleep(1.2)
+print('Verified location. Private report saved.')

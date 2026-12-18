@@ -145,7 +145,7 @@ class TelegramNotifier:
 
                 if resp.status_code == 200:
                     res_data = resp.json()
-                    return res_data.get("ok", False)
+                    return bool(res_data.get("ok") and res_data.get("result", {}).get("message_id"))
                 elif resp.status_code in (500, 502, 503, 504) and attempt < max_retries:
                     print(f"  [Telegram Retry] HTTP {resp.status_code}, retrying in 2s (attempt {attempt + 1}/{max_retries})...")
                     time.sleep(2.0)
@@ -160,3 +160,4 @@ class TelegramNotifier:
                 else:
                     return False
         return False
+
