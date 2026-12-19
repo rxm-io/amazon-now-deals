@@ -26,6 +26,13 @@ jobs:
       - id: check
         if: github.event_name == 'schedule' || inputs.send
         run: |
+          # Allow late starts through 01:15 IST for the final 01:01 slot.
+          ist=$(( ($(date +%s) / 60 + 330) % 1440 ))
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]] && (( ist > 75 && ist < 541 )); then
+            echo 'skip=true' >> "$GITHUB_OUTPUT"
+            echo 'Delayed schedule outside scan hours (IST). Skipping.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           last=$(date -d "$(cat last-alert-scan.txt)" +%s)
           if (( $(date +%s) - last < 1200 )); then
             echo 'skip=true' >> "$GITHUB_OUTPUT"
