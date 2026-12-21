@@ -1,4 +1,4 @@
-import json, os, time, contextlib, io
+import sys, json, os, time, contextlib, io
 from pathlib import Path
 from bs4 import BeautifulSoup
 from bot import main, config
@@ -25,7 +25,18 @@ now=time.time()
 with contextlib.redirect_stdout(io.StringIO()) as log:
     cursor=folder/'cycle.txt'
     cycle=int(cursor.read_text()) if cursor.exists() else 0
-    items=scraper.fetch_tracked_prices(cycle)
+    pages=6 if os.getenv('HISTORY_PAGES')=='6' else 3
+    statuses={}
+    def count_response(response, **kwargs):
+        code=response.status_code
+        statuses[code]=statuses.get(code,0)+1
+    scraper.session.hooks['response'].append(count_response)
+    start=time.monotonic()
+    items=scraper.fetch_tracked_prices(cycle,pages)
+    seconds=round(time.monotonic()-start,1)
+    print('Scan metrics',dict(pages=pages,first=1+3*(cycle%5),seconds=seconds,
+          total=len(items),blocked=scraper.captcha_blocked,http=statuses),file=sys.__stdout__)
+
     if not items:
         raise SystemExit('No products available')
     items.sort(key=lambda x:x['discount'],reverse=True)
@@ -41,8 +52,8 @@ with contextlib.redirect_stdout(io.StringIO()) as log:
             print(json.dumps([now,a,p]),file=out)
     low_file.write_text(json.dumps(lows))
     if not scraper.captcha_blocked:
-        cursor.write_text(str(cycle+1))
-    stats=dict(total=len(items),above100=sum(x['fsp']>100 for x in items),
+        cursor.write_text(str(cycle+pages//3))
+    stats=dict(pages=pages,seconds=seconds,http=statuses,total=len(items),above100=sum(x['fsp']>100 for x in items),
                below70=sum(x['discount']<70 for x in items),
                new=sum(x['asin'] not in history for x in items),
                blocked=scraper.captcha_blocked,cycle=cycle,

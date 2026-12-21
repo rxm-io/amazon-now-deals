@@ -543,22 +543,30 @@ class AmazonNowScraper:
 
         return items
 
-    def fetch_tracked_prices(self, cycle):
+    def fetch_tracked_prices(self, cycle, pages=3):
         deals = self.fetch_global_deals(min_discount=config.MIN_DISCOUNT)
         by_asin = {x["asin"]: x for x in deals}
         conflicts = set()
+        if pages not in (3, 6):
+            raise ValueError("Expected 3 or 6 history pages")
+        # Keep the existing cursor in three-page units, even across rollbacks.
         first = 1 + (cycle % 5) * 3
+        last = first + pages - 1
+        windows = [(first, min(15, last))]
+        if last > 15:
+            windows.append((1, last - 15))
         for facet in ("0-5000", "5001-10000", "10001-20000", "20001-50000",
                       "50001-100000", "100001-"):
-            if self.captcha_blocked:
-                break
-            self._sleep_with_jitter()
-            batch = self._scrape_search_pages(None, 0, first+2, price_facet=facet,
-                                              label="History", start_page=first)
-            for x in batch:
-                old = by_asin.setdefault(x["asin"], x)
-                if old["fsp"] != x["fsp"]:
-                    conflicts.add(x["asin"])
+            for start, end in windows:
+                if self.captcha_blocked:
+                    break
+                self._sleep_with_jitter()
+                batch = self._scrape_search_pages(None, 0, end, price_facet=facet,
+                                                  label="History", start_page=start)
+                for x in batch:
+                    old = by_asin.setdefault(x["asin"], x)
+                    if old["fsp"] != x["fsp"]:
+                        conflicts.add(x["asin"])
         return [x for a,x in by_asin.items() if a not in conflicts]
 
     def fetch_global_deals(self, min_discount=None):

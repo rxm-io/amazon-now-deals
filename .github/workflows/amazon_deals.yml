@@ -60,6 +60,7 @@ jobs:
       - name: Verify location and compare prices
         env:
           AMAZON_COOKIE: ${{ secrets.AMAZON_COOKIE }}
+          HISTORY_PAGES: ${{ vars.HISTORY_PAGES }}
           DELIVERY_PIN: ${{ secrets.DELIVERY_PIN }}
           SEND: ${{ github.event_name == 'schedule' || inputs.send }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

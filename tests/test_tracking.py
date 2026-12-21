@@ -19,6 +19,16 @@ class Tracking(unittest.TestCase):
                 self.assertEqual(pages.call_args.args[:3],(None,0,3+3*(n%5)))
             self.assertEqual(pages.call_count,36)
 
+    def test_six_pages_and_rollback(self):
+        s=AmazonNowScraper()
+        with patch.object(s,'fetch_global_deals',return_value=[]), patch.object(s,'_sleep_with_jitter'), patch.object(s,'_scrape_search_pages',return_value=[]) as calls:
+            for cycle,width,expected in [(104,6,[(13,15),(1,3)]),(106,6,[(4,9)]),
+                                         (108,6,[(10,15)]),(110,6,[(1,6)]),
+                                         (112,6,[(7,12)]),(114,3,[(13,15)])]:
+                calls.reset_mock()
+                s.fetch_tracked_prices(cycle,width)
+                self.assertEqual([(c.kwargs['start_page'],c.args[2]) for c in calls.call_args_list],expected*6)
+
     def test_history_without_alert(self):
         t=time.time()
         with tempfile.TemporaryDirectory() as d:
