@@ -3,6 +3,11 @@ on:
   push:
     paths: ['*.py','bot/**','tests/**','.github/workflows/**']
   workflow_dispatch:
+    inputs:
+      notify:
+        type: boolean
+        description: Send a test message to the owner and approved members
+        default: false
 permissions:
   contents: read
 jobs:
@@ -14,3 +19,25 @@ jobs:
           pip install -r bot/requirements.txt
           python -m compileall -q bot *.py
           python -m unittest discover -s tests
+
+      - name: Test approved recipients
+        if: github.event_name == 'workflow_dispatch' && inputs.notify && github.ref == 'refs/heads/main'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TEST_BOT_MEMBERS: ${{ secrets.TEST_BOT_MEMBERS }}
+        run: |
+          node <<'JS'
+          const {TELEGRAM_BOT_TOKEN:token,TELEGRAM_CHAT_ID:owner}=process.env;
+          async function check(){
+            const api='https://api.telegram.org/bot'+token+'/';
+            const me=await (await fetch(api+'getMe')).json();
+            if(me.result?.username!=='sabik_price_test_bot') throw Error();
+            const payload={chat_id:owner,text:'Amazon Now • Test notification ✅ Approved members will receive alerts here.'};
+            const res=await fetch(api+'sendMessage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+            if(!(await res.json()).ok) throw Error();
+            const result=await require('./members.cjs').broadcast(payload,token);
+            if(!result.sent || result.failed) throw Error();
+          }
+          check().catch(()=>{console.error('Test delivery incomplete');process.exitCode=1});
+          JS

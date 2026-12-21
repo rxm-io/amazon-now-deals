@@ -68,6 +68,7 @@ async function notify() {
     body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)
   }).catch(()=>{throw Error('Telegram connection failed')});
   if(!res.ok || !(await res.json()).ok) throw Error('Telegram send failed: '+res.status);
+  await require('./members.cjs').broadcast(payload,TELEGRAM_BOT_TOKEN);
   console.log('Telegram accepted the update summary');
 }
 sha(pin.current);

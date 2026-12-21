@@ -93,6 +93,7 @@ jobs:
           RESULT: ${{ needs.compatibility.result }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TEST_BOT_MEMBERS: ${{ secrets.TEST_BOT_MEMBERS }}
         run: |
           node upstream.cjs notify
           touch .notice
