@@ -54,6 +54,8 @@ with contextlib.redirect_stdout(io.StringIO()) as log:
         bot=TelegramNotifier()
         if not bot.is_configured:
             raise SystemExit('Missing test destination')
+        extra_id=os.getenv('TELEGRAM_DEALS_EXTRA_CHAT_ID', '').strip()
+        extra=TelegramNotifier(chat_id=extra_id) if extra_id and extra_id!=bot.chat_id else None
         for row in rows:
             if row['reason']!='send':
                 continue
@@ -63,7 +65,13 @@ with contextlib.redirect_stdout(io.StringIO()) as log:
                 receipts[row['asin']]=[time.time(),row['price']]
                 (folder/'receipts.json').write_text(json.dumps(receipts))
             (folder/'report.json').write_text(json.dumps(rows,ensure_ascii=False,indent=2))
+            if extra and ok:
+                delivered=extra._send_text(row['message'])
+                row['extra_delivery']='confirmed' if delivered else 'failed'
+                (folder/'report.json').write_text(json.dumps(rows,ensure_ascii=False,indent=2))
             time.sleep(1.2)
 if any(row.get('delivery')=='failed' for row in rows):
     raise SystemExit('Telegram delivery incomplete')
+if any(row.get('extra_delivery')=='failed' for row in rows):
+    print('::warning::Additional Telegram deal delivery incomplete')
 print('Verified location. Private report saved.')

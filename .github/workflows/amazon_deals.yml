@@ -64,6 +64,7 @@ jobs:
           SEND: ${{ github.event_name == 'schedule' || inputs.send }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_DEALS_EXTRA_CHAT_ID: ${{ secrets.TELEGRAM_DEALS_EXTRA_CHAT_ID }}
           CACHE_FILE: ledger/posted_deals.json
         run: python preview.py
       - name: Save private history
