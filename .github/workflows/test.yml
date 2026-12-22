@@ -1,7 +1,7 @@
 name: Test alert rules
 on:
   push:
-    paths: ['*.py','bot/**','tests/**','.github/workflows/**']
+    paths: ['members.cjs','test-members.cjs','*.py','bot/**','tests/**','.github/workflows/**']
   workflow_dispatch:
     inputs:
       notify:
@@ -20,6 +20,7 @@ jobs:
           python -m compileall -q bot *.py
           python -m unittest discover -s tests
 
+      - run: node --test test-members.cjs
       - name: Test approved recipients
         if: github.event_name == 'workflow_dispatch' && inputs.notify && github.ref == 'refs/heads/main'
         env:

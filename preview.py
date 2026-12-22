@@ -77,7 +77,7 @@ with contextlib.redirect_stdout(io.StringIO()) as log:
                 (folder/'receipts.json').write_text(json.dumps(receipts))
             (folder/'report.json').write_text(json.dumps(rows,ensure_ascii=False,indent=2))
             if recipients:
-                count=sum(int(bool(member._send_text(row['message'],max_retries=0))) for member in recipients)
+                count=sum(int(bool(member._send_text(row['message'],recipient='member'))) for member in recipients)
                 row['member_sent']=count
                 row['member_failed']=len(recipients)-count
                 (folder/'report.json').write_text(json.dumps(rows,ensure_ascii=False,indent=2))

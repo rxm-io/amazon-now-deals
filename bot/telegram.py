@@ -1,3 +1,4 @@
+import sys
 import html
 import json
 import time
@@ -121,7 +122,7 @@ class TelegramNotifier:
 
         return successful_asins
 
-    def _send_text(self, text, max_retries=2):
+    def _send_text(self, text, max_retries=2, recipient="owner"):
         url = f"{self.base_url}/sendMessage"
         payload = {
             "chat_id": self.chat_id,
@@ -129,35 +130,34 @@ class TelegramNotifier:
             "parse_mode": "HTML",
             "disable_web_page_preview": True
         }
-        for attempt in range(max_retries + 1):
+        for attempt in range(1, max_retries + 2):
+            wait = 2 * attempt
             try:
                 resp = self.session.post(url, json=payload, timeout=15)
-                if resp.status_code == 429:
-                    retry_after = 5
-                    try:
-                        data = resp.json()
-                        retry_after = int(data.get("parameters", {}).get("retry_after", 5))
-                    except Exception:
-                        pass
-                    print(f"  [⏳ Telegram 429 Rate Limit] Backing off {retry_after + 1}s (attempt {attempt + 1}/{max_retries})...")
-                    time.sleep(retry_after + 1)
-                    continue
-
-                if resp.status_code == 200:
-                    res_data = resp.json()
-                    return bool(res_data.get("ok") and res_data.get("result", {}).get("message_id"))
-                elif resp.status_code in (500, 502, 503, 504) and attempt < max_retries:
-                    print(f"  [Telegram Retry] HTTP {resp.status_code}, retrying in 2s (attempt {attempt + 1}/{max_retries})...")
-                    time.sleep(2.0)
-                    continue
-                else:
-                    print(f"  [Telegram Error] HTTP {resp.status_code}: {resp.text[:120]}")
-                    return False
-            except Exception as e:
-                print(f"  [Telegram Error] {e}")
-                if attempt < max_retries:
-                    time.sleep(2.0)
-                else:
-                    return False
+                try:
+                    data = resp.json()
+                except ValueError:
+                    data = {}
+                if not isinstance(data, dict):
+                    data = {}
+                if data.get("ok") and (data.get("result") or {}).get("message_id"):
+                    return True
+                code = data.get("error_code") or resp.status_code
+                if not isinstance(code, int):
+                    code = resp.status_code
+                retry = code in (408, 429) or 500 <= code < 600
+                if code == 429:
+                    delay = (data.get("parameters") or {}).get("retry_after", 5)
+                    wait = delay + 1 if isinstance(delay, int) else 6
+                if code == 200:
+                    code = "missing_receipt"
+            except requests.RequestException as exc:
+                code = type(exc).__name__
+                retry = True
+            again = retry and attempt <= max_retries and 0 < wait <= 60
+            print(f"[Telegram] {recipient} code={code} attempt={attempt} retry_seconds={wait if again else 0}",
+                  file=sys.stderr)
+            if not again:
+                return False
+            time.sleep(wait)
         return False
-
