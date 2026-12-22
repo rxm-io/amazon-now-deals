@@ -1,6 +1,8 @@
 const assert=require('node:assert/strict');
 const test=require('node:test');
 const {broadcast}=require('./members.cjs');
+// Mock failures must not generate real GitHub Actions warnings.
+test.beforeEach(t=>{t.mock.method(console,'warn',()=>{});});
 test('Only retry the affected recipient and never forward owner controls',async()=>{
   process.env.TEST_BOT_MEMBERS='["1","2","2","3"]';
   const calls=[],waits=[];
