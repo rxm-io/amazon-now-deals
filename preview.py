@@ -4,16 +4,18 @@ from bs4 import BeautifulSoup
 from bot import main, config
 
 scraper = main.AmazonNowScraper()
-response = scraper.session.get("https://www.amazon.in/s?i=amazontez&srs=100147972031&bbn=100147972031&dc&page=1", timeout=25)
+response = scraper.location_page()
 print("Amazon HTTP", response.status_code)
 if "/ap/signin" in response.url or any("/ap/signin" in r.url for r in response.history):
     print("Amazon sign-in required. No scan.")
     raise SystemExit(1)
+if not response.ok:
+    raise SystemExit(f"Amazon location request failed (HTTP {response.status_code}). No scan or alerts.")
 soup = BeautifulSoup(response.content, "html.parser")
 pin = os.environ.get("DELIVERY_PIN")
 location = soup.select("#glow-ingress-line1, #nav-packard-glow-loc-icon, #nav-global-location-data-modal-action, #nav-global-location-popover-link, #glow-ingress-line2, #nav-global-location-data-modal-action, #nav-global-location-slot")
 confirmed = bool(pin and (any(pin in node.get_text() for node in location) or "Jaipur " + pin in soup.get_text()))
-if not config.AMAZON_COOKIE or not confirmed or not response.ok:
+if not config.AMAZON_COOKIE or not confirmed:
     print("Location unverified. No product scan or alerts.")
     raise SystemExit(1)
 

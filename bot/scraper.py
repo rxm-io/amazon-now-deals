@@ -300,6 +300,18 @@ class AmazonNowScraper:
         if delay > 0:
             time.sleep(delay + random.uniform(0.1, 0.45))
 
+    def location_page(self):
+        """Give a busy storefront one minute before repeating the read-only check."""
+        url = "https://www.amazon.in/s?i=amazontez&srs=100147972031&bbn=100147972031&dc&page=1"
+        response = self.session.get(url, timeout=25)
+        if (response.status_code == 503 and not response.headers.get("Retry-After")
+                and not _check_captcha(response.text)
+                and all("/ap/signin" not in r.url for r in [*response.history, response])):
+            print("Amazon location HTTP 503. Rechecking once in 60 seconds.")
+            time.sleep(60)
+            response = self.session.get(url, timeout=25)
+        return response
+
     def _get_with_retries(self, url, label, timeout=15, max_attempts=3):
         """Fetches URL with exponential jittered backoff on HTTP 429/503 or transient errors."""
         resp = None
