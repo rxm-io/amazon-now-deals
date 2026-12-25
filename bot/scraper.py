@@ -1,4 +1,6 @@
 import html
+import math
+from email.utils import parsedate_to_datetime
 import random
 import re
 import time
@@ -301,16 +303,43 @@ class AmazonNowScraper:
             time.sleep(delay + random.uniform(0.1, 0.45))
 
     def location_page(self):
-        """Give a busy storefront one minute before repeating the read-only check."""
+        """Retry only the read-only availability check, before any price writes."""
         url = "https://www.amazon.in/s?i=amazontez&srs=100147972031&bbn=100147972031&dc&page=1"
-        response = self.session.get(url, timeout=25)
-        if (response.status_code == 503 and not response.headers.get("Retry-After")
-                and not _check_captcha(response.text)
-                and all("/ap/signin" not in r.url for r in [*response.history, response])):
-            print("Amazon location HTTP 503. Rechecking once in 60 seconds.")
-            time.sleep(60)
-            response = self.session.get(url, timeout=25)
-        return response
+        budget = 180
+        for attempt, delay in enumerate((60, 90, None), 1):
+            try:
+                response = self.session.get(url, timeout=25)
+            except (requests.Timeout, requests.ConnectionError) as exc:
+                if isinstance(exc, requests.exceptions.SSLError) or delay is None:
+                    raise
+                reason = type(exc).__name__
+            else:
+                if response.status_code not in (502, 503, 504):
+                    return response
+                reason = f"HTTP {response.status_code}"
+                if any("/ap/signin" in r.url for r in [*response.history, response]):
+                    print("Location check stopped at sign-in.")
+                    return response
+                if _check_captcha(response.text):
+                    print("Location check stopped at a verification page.")
+                    return response
+                if delay is None:
+                    return response
+                header = response.headers.get("Retry-After")
+                if header:
+                    try:
+                        wait = (int(header) if header.strip().isdigit() else
+                                math.ceil(parsedate_to_datetime(header).timestamp() - time.time()))
+                    except (TypeError, ValueError, OverflowError, OSError):
+                        print("Location check stopped: invalid Retry-After.")
+                        return response
+                    delay = max(delay, wait)
+                if delay > budget:
+                    print("Location check stopped: Retry-After exceeds remaining wait budget.")
+                    return response
+            print(f"Location check {attempt}: {reason}. Retrying in {delay}s.", flush=True)
+            time.sleep(delay)
+            budget -= delay
 
     def _get_with_retries(self, url, label, timeout=15, max_attempts=3):
         """Fetches URL with exponential jittered backoff on HTTP 429/503 or transient errors."""
